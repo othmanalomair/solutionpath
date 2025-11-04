@@ -4,7 +4,7 @@ import { hashPassword, comparePassword, generateToken } from '../utils/auth';
 
 export const register = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { email, password, firstName, lastName, role } = req.body;
+    const { email, password, firstName, lastName, companyName, role } = req.body;
 
     // Validate input
     if (!email || !password || !firstName || !lastName) {
@@ -25,6 +25,14 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     // Hash password
     const hashedPassword = await hashPassword(password);
 
+    // Determine final role
+    const finalRole = role || 'USER';
+
+    // Force Honeywell for ADMIN and MANAGER roles, otherwise use provided value
+    const finalCompanyName = (finalRole === 'ADMIN' || finalRole === 'MANAGER')
+      ? 'Honeywell'
+      : (companyName || undefined);
+
     // Create user
     const user = await prisma.user.create({
       data: {
@@ -32,13 +40,15 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         password: hashedPassword,
         firstName,
         lastName,
-        role: role || 'USER',
+        companyName: finalCompanyName,
+        role: finalRole,
       },
       select: {
         id: true,
         email: true,
         firstName: true,
         lastName: true,
+        companyName: true,
         role: true,
         createdAt: true,
       },
@@ -123,6 +133,7 @@ export const getProfile = async (req: Request, res: Response): Promise<void> => 
         email: true,
         firstName: true,
         lastName: true,
+        companyName: true,
         role: true,
         active: true,
         createdAt: true,

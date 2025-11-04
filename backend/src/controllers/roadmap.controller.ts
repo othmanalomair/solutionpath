@@ -25,7 +25,16 @@ export const getAllRoadmaps = async (
         items: {
           include: {
             solution: true,
+            unit: {
+              include: {
+                plant: true,
+              },
+            },
           },
+          orderBy: [
+            { year: 'asc' },
+            { quarter: 'asc' },
+          ],
         },
         _count: {
           select: {
@@ -228,6 +237,7 @@ export const addRoadmapItem = async (
     const { roadmapId } = req.params;
     const {
       solutionId,
+      unitId,
       plannedDate,
       estimatedCost,
       priority,
@@ -258,6 +268,7 @@ export const addRoadmapItem = async (
       data: {
         roadmapId,
         solutionId,
+        unitId,
         plannedDate: new Date(plannedDate),
         estimatedCost,
         priority: priority || 3,
@@ -267,6 +278,11 @@ export const addRoadmapItem = async (
       },
       include: {
         solution: true,
+        unit: {
+          include: {
+            plant: true,
+          },
+        },
       },
     });
 
@@ -296,6 +312,8 @@ export const updateRoadmapItem = async (
       priority,
       status,
       notes,
+      year,
+      quarter,
     } = req.body;
 
     // Verify ownership through roadmap
@@ -321,9 +339,16 @@ export const updateRoadmapItem = async (
         priority,
         status,
         notes,
+        year,
+        quarter,
       },
       include: {
         solution: true,
+        unit: {
+          include: {
+            plant: true,
+          },
+        },
       },
     });
 
@@ -367,5 +392,101 @@ export const deleteRoadmapItem = async (
   } catch (error) {
     console.error('Delete roadmap item error:', error);
     res.status(500).json({ error: 'Failed to delete roadmap item' });
+  }
+};
+
+// Add solution to unit's roadmap (creates default roadmap if needed)
+export const addSolutionToUnitRoadmap = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  try {
+    if (!req.user) {
+      res.status(401).json({ error: 'Not authenticated' });
+      return;
+    }
+
+    const {
+      unitId,
+      solutionId,
+      year,
+      quarter,
+      notes,
+    } = req.body;
+
+    if (!unitId || !solutionId || !year || !quarter) {
+      res.status(400).json({ error: 'unitId, solutionId, year, and quarter are required' });
+      return;
+    }
+
+    // Verify unit ownership
+    const unit = await prisma.unit.findFirst({
+      where: {
+        id: unitId,
+        plant: {
+          userId: req.user.id,
+        },
+      },
+      include: {
+        plant: true,
+      },
+    });
+
+    if (!unit) {
+      res.status(404).json({ error: 'Unit not found' });
+      return;
+    }
+
+    // Find or create default roadmap
+    let roadmap = await prisma.roadmap.findFirst({
+      where: {
+        userId: req.user.id,
+        name: '5-Year Technology Roadmap',
+      },
+    });
+
+    if (!roadmap) {
+      roadmap = await prisma.roadmap.create({
+        data: {
+          name: '5-Year Technology Roadmap',
+          description: 'Default 5-year technology implementation roadmap',
+          startDate: new Date('2026-01-01'),
+          endDate: new Date('2030-12-31'),
+          userId: req.user.id,
+          status: 'DRAFT',
+        },
+      });
+    }
+
+    // Calculate planned date based on quarter and year
+    const month = (quarter - 1) * 3; // Q1=0, Q2=3, Q3=6, Q4=9
+    const plannedDate = new Date(year, month, 1);
+
+    // Create roadmap item
+    const item = await prisma.roadmapItem.create({
+      data: {
+        roadmapId: roadmap.id,
+        solutionId,
+        unitId,
+        plannedDate,
+        quarter,
+        year,
+        notes,
+        priority: 3,
+      },
+      include: {
+        solution: true,
+        unit: {
+          include: {
+            plant: true,
+          },
+        },
+      },
+    });
+
+    res.status(201).json({ item });
+  } catch (error) {
+    console.error('Add solution to unit roadmap error:', error);
+    res.status(500).json({ error: 'Failed to add solution to roadmap' });
   }
 };

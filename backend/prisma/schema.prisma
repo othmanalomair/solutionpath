@@ -12,15 +12,16 @@ datasource db {
 
 // User model with role-based access control
 model User {
-  id        String   @id @default(uuid())
-  email     String   @unique
-  password  String
-  firstName String
-  lastName  String
-  role      UserRole @default(USER)
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String   @id @default(uuid())
+  email       String   @unique
+  password    String
+  firstName   String
+  lastName    String
+  companyName String?
+  role        UserRole @default(USER)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   // Relations
   infrastructures Infrastructure[]
@@ -125,6 +126,7 @@ model Unit {
   plantId     String
   plant       Plant    @relation(fields: [plantId], references: [id], onDelete: Cascade)
   solutions   UnitSolution[]
+  roadmapItems RoadmapItem[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
@@ -176,6 +178,7 @@ model RoadmapItem {
   id              String   @id @default(uuid())
   roadmapId       String
   solutionId      String
+  unitId          String?
   plannedDate     DateTime
   completedDate   DateTime?
   estimatedCost   Float?
@@ -191,6 +194,7 @@ model RoadmapItem {
   // Relations
   roadmap         Roadmap  @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
   solution        Solution @relation(fields: [solutionId], references: [id], onDelete: Restrict)
+  unit            Unit?    @relation(fields: [unitId], references: [id], onDelete: SetNull)
 }
 
 enum ItemStatus {

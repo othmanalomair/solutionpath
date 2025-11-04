@@ -16,6 +16,11 @@ export const getAllPlants = async (
         userId: req.user.id,
       },
       include: {
+        units: {
+          orderBy: {
+            createdAt: 'asc',
+          },
+        },
         _count: {
           select: {
             units: true,

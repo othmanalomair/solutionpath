@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  createUser,
   getAllUsers,
   getUserById,
   updateUser,
@@ -23,6 +24,7 @@ router.get('/approvals', getPendingApprovals);
 router.put('/approvals/:id', handleApproval);
 
 // Admin routes
+router.post('/', authorize('ADMIN'), createUser);
 router.get('/', authorize('ADMIN', 'MANAGER'), getAllUsers);
 router.get('/:id', authorize('ADMIN', 'MANAGER'), getUserById);
 router.put('/:id', authorize('ADMIN'), updateUser);

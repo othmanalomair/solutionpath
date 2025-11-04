@@ -6,6 +6,7 @@ interface RecommendedSolution {
   score: number;
   reasons: string[];
   relationshipType?: string;
+  strength?: number;
 }
 
 export const getRecommendations = async (
@@ -175,5 +176,136 @@ export const getComplementarySolutions = async (
   } catch (error) {
     console.error('Get complementary solutions error:', error);
     res.status(500).json({ error: 'Failed to get complementary solutions' });
+  }
+};
+
+export const getUnitRecommendations = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  try {
+    if (!req.user) {
+      res.status(401).json({ error: 'Not authenticated' });
+      return;
+    }
+
+    const { unitId } = req.params;
+
+    // Verify unit ownership
+    const unit = await prisma.unit.findFirst({
+      where: {
+        id: unitId,
+        plant: {
+          userId: req.user.id,
+        },
+      },
+      include: {
+        solutions: {
+          include: {
+            solution: true,
+          },
+        },
+        plant: true,
+      },
+    });
+
+    if (!unit) {
+      res.status(404).json({ error: 'Unit not found' });
+      return;
+    }
+
+    // Get solution IDs already assigned to this unit
+    const assignedSolutionIds = unit.solutions.map((us) => us.solutionId);
+
+    if (assignedSolutionIds.length === 0) {
+      res.json({
+        recommendations: [],
+        unit: {
+          id: unit.id,
+          name: unit.name,
+          plantName: unit.plant.name,
+        },
+        message: 'No solutions assigned yet. Add solutions to get recommendations.',
+      });
+      return;
+    }
+
+    // Get all relationships for assigned solutions
+    const relationships = await prisma.solutionRelationship.findMany({
+      where: {
+        solutionId: {
+          in: assignedSolutionIds,
+        },
+      },
+      include: {
+        related: true,
+        solution: true,
+      },
+      orderBy: {
+        strength: 'desc',
+      },
+    });
+
+    // Build recommendation map with aggregated scores
+    const recommendationMap = new Map<string, RecommendedSolution>();
+
+    for (const rel of relationships) {
+      // Skip if already assigned to this unit
+      if (assignedSolutionIds.includes(rel.relatedId)) {
+        continue;
+      }
+
+      const existing = recommendationMap.get(rel.relatedId);
+
+      const reason = `${rel.relationshipType.toLowerCase().replace('_', ' ')} with ${rel.solution.name}`;
+
+      // Score based on relationship type
+      const typeScore = {
+        REQUIRED: 10,
+        COMPLEMENTARY: 8,
+        UPGRADE: 6,
+        ALTERNATIVE: 4,
+      }[rel.relationshipType] || 5;
+
+      const score = typeScore + rel.strength;
+
+      if (existing) {
+        existing.score += score;
+        existing.reasons.push(reason);
+        // Keep the highest strength for display
+        if (rel.strength > (existing.strength || 0)) {
+          existing.strength = rel.strength;
+          existing.relationshipType = rel.relationshipType;
+        }
+      } else {
+        recommendationMap.set(rel.relatedId, {
+          solution: rel.related,
+          score,
+          reasons: [reason],
+          relationshipType: rel.relationshipType,
+          strength: rel.strength,
+        });
+      }
+    }
+
+    // Sort by score
+    const recommendations = Array.from(recommendationMap.values())
+      .sort((a, b) => b.score - a.score);
+
+    res.json({
+      recommendations,
+      unit: {
+        id: unit.id,
+        name: unit.name,
+        plantName: unit.plant.name,
+        assignedSolutionsCount: assignedSolutionIds.length,
+      },
+      message: recommendations.length > 0
+        ? `Found ${recommendations.length} recommended solutions for ${unit.name}`
+        : 'No additional recommendations found based on current solutions'
+    });
+  } catch (error) {
+    console.error('Get unit recommendations error:', error);
+    res.status(500).json({ error: 'Failed to get unit recommendations' });
   }
 };

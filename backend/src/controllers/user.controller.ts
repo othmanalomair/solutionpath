@@ -2,6 +2,70 @@ import { Request, Response } from 'express';
 import prisma from '../config/database';
 import { hashPassword } from '../utils/auth';
 
+export const createUser = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  try {
+    const { email, password, firstName, lastName, companyName, role } = req.body;
+
+    // Validate required fields
+    if (!email || !password || !firstName || !lastName) {
+      res.status(400).json({ error: 'Email, password, first name, and last name are required' });
+      return;
+    }
+
+    // Check if user already exists
+    const existingUser = await prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (existingUser) {
+      res.status(400).json({ error: 'User with this email already exists' });
+      return;
+    }
+
+    // Hash password
+    const hashedPassword = await hashPassword(password);
+
+    // Determine final role
+    const finalRole = role || 'USER';
+
+    // Force Honeywell for ADMIN and MANAGER roles, otherwise use provided value
+    const finalCompanyName = (finalRole === 'ADMIN' || finalRole === 'MANAGER')
+      ? 'Honeywell'
+      : (companyName || undefined);
+
+    // Create user
+    const user = await prisma.user.create({
+      data: {
+        email,
+        password: hashedPassword,
+        firstName,
+        lastName,
+        companyName: finalCompanyName,
+        role: finalRole,
+        active: true,
+      },
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        companyName: true,
+        role: true,
+        active: true,
+        createdAt: true,
+      },
+    });
+
+    res.status(201).json({ user });
+  } catch (error) {
+    console.error('Create user error:', error);
+    res.status(500).json({ error: 'Failed to create user' });
+  }
+};
+
 export const getAllUsers = async (
   req: Request,
   res: Response
@@ -13,6 +77,7 @@ export const getAllUsers = async (
         email: true,
         firstName: true,
         lastName: true,
+        companyName: true,
         role: true,
         active: true,
         createdAt: true,
@@ -49,6 +114,7 @@ export const getUserById = async (
         email: true,
         firstName: true,
         lastName: true,
+        companyName: true,
         role: true,
         active: true,
         createdAt: true,
@@ -91,13 +157,19 @@ export const updateUser = async (
 ): Promise<void> => {
   try {
     const { id } = req.params;
-    const { firstName, lastName, role, active } = req.body;
+    const { firstName, lastName, companyName, role, active } = req.body;
+
+    // Force Honeywell for ADMIN and MANAGER roles, otherwise use provided value
+    const finalCompanyName = (role === 'ADMIN' || role === 'MANAGER')
+      ? 'Honeywell'
+      : companyName;
 
     const user = await prisma.user.update({
       where: { id },
       data: {
         firstName,
         lastName,
+        companyName: finalCompanyName,
         role,
         active,
       },
@@ -106,6 +178,7 @@ export const updateUser = async (
         email: true,
         firstName: true,
         lastName: true,
+        companyName: true,
         role: true,
         active: true,
         updatedAt: true,

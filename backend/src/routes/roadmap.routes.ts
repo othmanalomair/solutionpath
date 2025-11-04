@@ -8,6 +8,7 @@ import {
   addRoadmapItem,
   updateRoadmapItem,
   deleteRoadmapItem,
+  addSolutionToUnitRoadmap,
 } from '../controllers/roadmap.controller';
 import { authenticate } from '../middleware/auth';
 
@@ -27,5 +28,8 @@ router.delete('/:id', deleteRoadmap);
 router.post('/:roadmapId/items', addRoadmapItem);
 router.put('/items/:itemId', updateRoadmapItem);
 router.delete('/items/:itemId', deleteRoadmapItem);
+
+// Quick add to unit roadmap
+router.post('/units/add-solution', addSolutionToUnitRoadmap);
 
 export default router;
