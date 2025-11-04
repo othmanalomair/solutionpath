@@ -1,0 +1,228 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User model with role-based access control
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  firstName String
+  lastName  String
+  role      UserRole @default(USER)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  infrastructures Infrastructure[]
+  plants          Plant[]
+  roadmaps        Roadmap[]
+  approvals       Approval[]
+  createdApprovals Approval[] @relation("ApprovalCreator")
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  USER
+}
+
+// Infrastructure model - current solutions and details
+model Infrastructure {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  category    String
+  tags        String[]
+  details     Json?
+  status      InfrastructureStatus @default(ACTIVE)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roadmaps    Roadmap[]
+}
+
+enum InfrastructureStatus {
+  ACTIVE
+  INACTIVE
+  DEPRECATED
+}
+
+// Solution catalog - available solutions
+model Solution {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  category    String
+  tags        String[]
+  features    Json?
+  pricing     Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  roadmapItems       RoadmapItem[]
+  relatedFrom        SolutionRelationship[] @relation("RelatedFrom")
+  relatedTo          SolutionRelationship[] @relation("RelatedTo")
+  unitSolutions      UnitSolution[]
+}
+
+// Solution relationships - for intelligent recommendations
+model SolutionRelationship {
+  id             String   @id @default(uuid())
+  solutionId     String
+  relatedId      String
+  relationshipType RelationType
+  strength       Int      @default(5) // 1-10 scale
+  description    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  solution       Solution @relation("RelatedFrom", fields: [solutionId], references: [id], onDelete: Cascade)
+  related        Solution @relation("RelatedTo", fields: [relatedId], references: [id], onDelete: Cascade)
+
+  @@unique([solutionId, relatedId])
+}
+
+enum RelationType {
+  COMPLEMENTARY   // Works well together
+  REQUIRED        // Dependency
+  ALTERNATIVE     // Can replace
+  UPGRADE         // Upgrade path
+}
+
+// Plant model - user's plant/facility
+model Plant {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  units       Unit[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// Unit model - sections within a plant with location
+model Unit {
+  id          String   @id @default(uuid())
+  name        String
+  location    String
+  description String?
+  plantId     String
+  plant       Plant    @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  solutions   UnitSolution[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// UnitSolution - solutions assigned to units
+model UnitSolution {
+  id         String   @id @default(uuid())
+  unitId     String
+  unit       Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  solutionId String
+  solution   Solution @relation(fields: [solutionId], references: [id], onDelete: Restrict)
+  addedAt    DateTime @default(now())
+  notes      String?
+
+  @@unique([unitId, solutionId])
+}
+
+// Roadmap - 5-year plan container
+model Roadmap {
+  id              String   @id @default(uuid())
+  name            String
+  description     String?
+  startDate       DateTime
+  endDate         DateTime
+  status          RoadmapStatus @default(DRAFT)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  infrastructureId String?
+  infrastructure  Infrastructure? @relation(fields: [infrastructureId], references: [id], onDelete: SetNull)
+  items           RoadmapItem[]
+  approvals       Approval[]
+}
+
+enum RoadmapStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+// Roadmap items - individual solutions in the roadmap
+model RoadmapItem {
+  id              String   @id @default(uuid())
+  roadmapId       String
+  solutionId      String
+  plannedDate     DateTime
+  completedDate   DateTime?
+  estimatedCost   Float?
+  actualCost      Float?
+  priority        Int      @default(3) // 1-5 scale
+  status          ItemStatus @default(PLANNED)
+  notes           String?
+  quarter         Int      // 1-20 (5 years * 4 quarters)
+  year            Int
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  roadmap         Roadmap  @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
+  solution        Solution @relation(fields: [solutionId], references: [id], onDelete: Restrict)
+}
+
+enum ItemStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  ON_HOLD
+  CANCELLED
+}
+
+// Approval workflow
+model Approval {
+  id          String   @id @default(uuid())
+  roadmapId   String
+  approverId  String?
+  createdById String
+  status      ApprovalStatus @default(PENDING)
+  comments    String?
+  requestedAt DateTime @default(now())
+  respondedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  roadmap     Roadmap  @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
+  approver    User?    @relation(fields: [approverId], references: [id], onDelete: SetNull)
+  createdBy   User     @relation("ApprovalCreator", fields: [createdById], references: [id], onDelete: Cascade)
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
